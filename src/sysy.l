@@ -2,24 +2,56 @@
 
 %{
 #include <cstdlib>
-extern int yylval_num;
+#include <cstring>
+#include <string>
+#include <vector>
+
+extern union YYSTYPE {
+    int num;
+    void* ast;
+    char* str;
+} yylval;
+
+std::vector<std::string> string_pool;
 %}
 
 %%
 [ \t\r\n]+        { /* 忽略空白符 */ }
+"const"           { return 281; }
 "int"             { return 258; }
-"main"            { return 259; }
 "return"          { return 260; }
 "("               { return 262; }
 ")"               { return 263; }
 "{"               { return 264; }
 "}"               { return 265; }
 ";"               { return 266; }
+"+"               { return 267; }
+"-"               { return 268; }
+"*"               { return 269; }
+"/"               { return 270; }
+"%"               { return 271; }
+"!"               { return 272; }
+"<"               { return 273; }
+">"               { return 274; }
+"<="              { return 275; }
+">="              { return 276; }
+"=="              { return 277; }
+"!="              { return 278; }
+"&&"              { return 279; }
+"||"              { return 280; }
+"="               { return 282; }
+","               { return 284; }
 
-0[xX][0-9a-fA-F]+ { yylval_num = strtol(yytext, NULL, 16); return 261; }
-0[0-7]*           { yylval_num = strtol(yytext, NULL, 8); return 261; }
-[1-9][0-9]*       { yylval_num = strtol(yytext, NULL, 10); return 261; }
-"0"               { yylval_num = 0; return 261; }
+0[xX][0-9a-fA-F]+ { yylval.num = strtol(yytext, NULL, 16); return 261; }
+0[0-7]*           { yylval.num = strtol(yytext, NULL, 8); return 261; }
+[1-9][0-9]*       { yylval.num = strtol(yytext, NULL, 10); return 261; }
+"0"               { yylval.num = 0; return 261; }
 
-.                 { /* 忽略其他未知字符 */ }
+[a-zA-Z_][a-zA-Z0-9_]* { 
+    string_pool.push_back(yytext);
+    yylval.num = string_pool.size() - 1; 
+    return 283; 
+}
+
+.                 { /* 忽略未知字符 */ }
 %%

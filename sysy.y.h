@@ -47,8 +47,8 @@
 // "%code requires" blocks.
 #line 6 "/root/compiler/src/sysy.y"
 
+#include <iostream>
 #include <string>
-#include <memory>
 #include "ast.h"
 
 #line 55 "sysy.y.h"
@@ -382,10 +382,20 @@ namespace yy {
     /// An auxiliary type to compute the largest semantic type.
     union union_type
     {
-      // NUMBER
+      // CompUnit
+      // FuncDef
+      // Block
+      // StmtList
       // Stmt
+      // VarDef
       // Exp
-      char dummy1[sizeof (int)];
+      char dummy1[sizeof (BaseAST*)];
+
+      // NUMBER
+      char dummy2[sizeof (int)];
+
+      // IDENT
+      char dummy3[sizeof (std::string*)];
     };
 
     /// The size of the largest semantic type.
@@ -428,7 +438,7 @@ namespace yy {
         YYEMPTY = -2,
     YYEOF = 0,                     // "end of file"
     YYerror = 256,                 // error
-    YYUNDEF = 267,                 // "invalid token"
+    YYUNDEF = 284,                 // "invalid token"
     INT = 258,                     // INT
     MAIN = 259,                    // MAIN
     RETURN = 260,                  // RETURN
@@ -437,7 +447,26 @@ namespace yy {
     RPAREN = 263,                  // RPAREN
     LBRACE = 264,                  // LBRACE
     RBRACE = 265,                  // RBRACE
-    SEMICOLON = 266                // SEMICOLON
+    SEMICOLON = 266,               // SEMICOLON
+    PLUS = 267,                    // PLUS
+    MINUS = 268,                   // MINUS
+    STAR = 269,                    // STAR
+    SLASH = 270,                   // SLASH
+    PERCENT = 271,                 // PERCENT
+    NOT = 272,                     // NOT
+    LT = 273,                      // LT
+    GT = 274,                      // GT
+    LE = 275,                      // LE
+    GE = 276,                      // GE
+    EQ = 277,                      // EQ
+    NE = 278,                      // NE
+    LAND = 279,                    // LAND
+    LOR = 280,                     // LOR
+    ASSIGN = 282,                  // ASSIGN
+    IDENT = 283,                   // IDENT
+    UMINUS = 285,                  // UMINUS
+    UPLUS = 286,                   // UPLUS
+    NOT_PREC = 287                 // NOT_PREC
       };
       /// Backward compatibility alias (Bison 3.6).
       typedef token_kind_type yytokentype;
@@ -454,7 +483,7 @@ namespace yy {
     {
       enum symbol_kind_type
       {
-        YYNTOKENS = 12, ///< Number of tokens.
+        YYNTOKENS = 31, ///< Number of tokens.
         S_YYEMPTY = -2,
         S_YYEOF = 0,                             // "end of file"
         S_YYerror = 1,                           // error
@@ -468,11 +497,33 @@ namespace yy {
         S_LBRACE = 9,                            // LBRACE
         S_RBRACE = 10,                           // RBRACE
         S_SEMICOLON = 11,                        // SEMICOLON
-        S_YYACCEPT = 12,                         // $accept
-        S_CompUnit = 13,                         // CompUnit
-        S_FuncDef = 14,                          // FuncDef
-        S_Stmt = 15,                             // Stmt
-        S_Exp = 16                               // Exp
+        S_PLUS = 12,                             // PLUS
+        S_MINUS = 13,                            // MINUS
+        S_STAR = 14,                             // STAR
+        S_SLASH = 15,                            // SLASH
+        S_PERCENT = 16,                          // PERCENT
+        S_NOT = 17,                              // NOT
+        S_LT = 18,                               // LT
+        S_GT = 19,                               // GT
+        S_LE = 20,                               // LE
+        S_GE = 21,                               // GE
+        S_EQ = 22,                               // EQ
+        S_NE = 23,                               // NE
+        S_LAND = 24,                             // LAND
+        S_LOR = 25,                              // LOR
+        S_ASSIGN = 26,                           // ASSIGN
+        S_IDENT = 27,                            // IDENT
+        S_UMINUS = 28,                           // UMINUS
+        S_UPLUS = 29,                            // UPLUS
+        S_NOT_PREC = 30,                         // NOT_PREC
+        S_YYACCEPT = 31,                         // $accept
+        S_CompUnit = 32,                         // CompUnit
+        S_FuncDef = 33,                          // FuncDef
+        S_Block = 34,                            // Block
+        S_StmtList = 35,                         // StmtList
+        S_Stmt = 36,                             // Stmt
+        S_VarDef = 37,                           // VarDef
+        S_Exp = 38                               // Exp
       };
     };
 
@@ -507,10 +558,22 @@ namespace yy {
       {
         switch (this->kind ())
     {
-      case symbol_kind::S_NUMBER: // NUMBER
+      case symbol_kind::S_CompUnit: // CompUnit
+      case symbol_kind::S_FuncDef: // FuncDef
+      case symbol_kind::S_Block: // Block
+      case symbol_kind::S_StmtList: // StmtList
       case symbol_kind::S_Stmt: // Stmt
+      case symbol_kind::S_VarDef: // VarDef
       case symbol_kind::S_Exp: // Exp
+        value.move< BaseAST* > (std::move (that.value));
+        break;
+
+      case symbol_kind::S_NUMBER: // NUMBER
         value.move< int > (std::move (that.value));
+        break;
+
+      case symbol_kind::S_IDENT: // IDENT
+        value.move< std::string* > (std::move (that.value));
         break;
 
       default:
@@ -535,12 +598,36 @@ namespace yy {
 #endif
 
 #if 201103L <= YY_CPLUSPLUS
+      basic_symbol (typename Base::kind_type t, BaseAST*&& v)
+        : Base (t)
+        , value (std::move (v))
+      {}
+#else
+      basic_symbol (typename Base::kind_type t, const BaseAST*& v)
+        : Base (t)
+        , value (v)
+      {}
+#endif
+
+#if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, int&& v)
         : Base (t)
         , value (std::move (v))
       {}
 #else
       basic_symbol (typename Base::kind_type t, const int& v)
+        : Base (t)
+        , value (v)
+      {}
+#endif
+
+#if 201103L <= YY_CPLUSPLUS
+      basic_symbol (typename Base::kind_type t, std::string*&& v)
+        : Base (t)
+        , value (std::move (v))
+      {}
+#else
+      basic_symbol (typename Base::kind_type t, const std::string*& v)
         : Base (t)
         , value (v)
       {}
@@ -570,10 +657,22 @@ namespace yy {
         // Value type destructor.
 switch (yykind)
     {
-      case symbol_kind::S_NUMBER: // NUMBER
+      case symbol_kind::S_CompUnit: // CompUnit
+      case symbol_kind::S_FuncDef: // FuncDef
+      case symbol_kind::S_Block: // Block
+      case symbol_kind::S_StmtList: // StmtList
       case symbol_kind::S_Stmt: // Stmt
+      case symbol_kind::S_VarDef: // VarDef
       case symbol_kind::S_Exp: // Exp
+        value.template destroy< BaseAST* > ();
+        break;
+
+      case symbol_kind::S_NUMBER: // NUMBER
         value.template destroy< int > ();
+        break;
+
+      case symbol_kind::S_IDENT: // IDENT
+        value.template destroy< std::string* > ();
         break;
 
       default:
@@ -677,6 +776,14 @@ switch (yykind)
         : super_type (token_kind_type (tok), std::move (v))
 #else
       symbol_type (int tok, const int& v)
+        : super_type (token_kind_type (tok), v)
+#endif
+      {}
+#if 201103L <= YY_CPLUSPLUS
+      symbol_type (int tok, std::string* v)
+        : super_type (token_kind_type (tok), std::move (v))
+#else
+      symbol_type (int tok, const std::string*& v)
         : super_type (token_kind_type (tok), v)
 #endif
       {}
@@ -908,6 +1015,291 @@ switch (yykind)
       make_SEMICOLON ()
       {
         return symbol_type (token::SEMICOLON);
+      }
+#endif
+#if 201103L <= YY_CPLUSPLUS
+      static
+      symbol_type
+      make_PLUS ()
+      {
+        return symbol_type (token::PLUS);
+      }
+#else
+      static
+      symbol_type
+      make_PLUS ()
+      {
+        return symbol_type (token::PLUS);
+      }
+#endif
+#if 201103L <= YY_CPLUSPLUS
+      static
+      symbol_type
+      make_MINUS ()
+      {
+        return symbol_type (token::MINUS);
+      }
+#else
+      static
+      symbol_type
+      make_MINUS ()
+      {
+        return symbol_type (token::MINUS);
+      }
+#endif
+#if 201103L <= YY_CPLUSPLUS
+      static
+      symbol_type
+      make_STAR ()
+      {
+        return symbol_type (token::STAR);
+      }
+#else
+      static
+      symbol_type
+      make_STAR ()
+      {
+        return symbol_type (token::STAR);
+      }
+#endif
+#if 201103L <= YY_CPLUSPLUS
+      static
+      symbol_type
+      make_SLASH ()
+      {
+        return symbol_type (token::SLASH);
+      }
+#else
+      static
+      symbol_type
+      make_SLASH ()
+      {
+        return symbol_type (token::SLASH);
+      }
+#endif
+#if 201103L <= YY_CPLUSPLUS
+      static
+      symbol_type
+      make_PERCENT ()
+      {
+        return symbol_type (token::PERCENT);
+      }
+#else
+      static
+      symbol_type
+      make_PERCENT ()
+      {
+        return symbol_type (token::PERCENT);
+      }
+#endif
+#if 201103L <= YY_CPLUSPLUS
+      static
+      symbol_type
+      make_NOT ()
+      {
+        return symbol_type (token::NOT);
+      }
+#else
+      static
+      symbol_type
+      make_NOT ()
+      {
+        return symbol_type (token::NOT);
+      }
+#endif
+#if 201103L <= YY_CPLUSPLUS
+      static
+      symbol_type
+      make_LT ()
+      {
+        return symbol_type (token::LT);
+      }
+#else
+      static
+      symbol_type
+      make_LT ()
+      {
+        return symbol_type (token::LT);
+      }
+#endif
+#if 201103L <= YY_CPLUSPLUS
+      static
+      symbol_type
+      make_GT ()
+      {
+        return symbol_type (token::GT);
+      }
+#else
+      static
+      symbol_type
+      make_GT ()
+      {
+        return symbol_type (token::GT);
+      }
+#endif
+#if 201103L <= YY_CPLUSPLUS
+      static
+      symbol_type
+      make_LE ()
+      {
+        return symbol_type (token::LE);
+      }
+#else
+      static
+      symbol_type
+      make_LE ()
+      {
+        return symbol_type (token::LE);
+      }
+#endif
+#if 201103L <= YY_CPLUSPLUS
+      static
+      symbol_type
+      make_GE ()
+      {
+        return symbol_type (token::GE);
+      }
+#else
+      static
+      symbol_type
+      make_GE ()
+      {
+        return symbol_type (token::GE);
+      }
+#endif
+#if 201103L <= YY_CPLUSPLUS
+      static
+      symbol_type
+      make_EQ ()
+      {
+        return symbol_type (token::EQ);
+      }
+#else
+      static
+      symbol_type
+      make_EQ ()
+      {
+        return symbol_type (token::EQ);
+      }
+#endif
+#if 201103L <= YY_CPLUSPLUS
+      static
+      symbol_type
+      make_NE ()
+      {
+        return symbol_type (token::NE);
+      }
+#else
+      static
+      symbol_type
+      make_NE ()
+      {
+        return symbol_type (token::NE);
+      }
+#endif
+#if 201103L <= YY_CPLUSPLUS
+      static
+      symbol_type
+      make_LAND ()
+      {
+        return symbol_type (token::LAND);
+      }
+#else
+      static
+      symbol_type
+      make_LAND ()
+      {
+        return symbol_type (token::LAND);
+      }
+#endif
+#if 201103L <= YY_CPLUSPLUS
+      static
+      symbol_type
+      make_LOR ()
+      {
+        return symbol_type (token::LOR);
+      }
+#else
+      static
+      symbol_type
+      make_LOR ()
+      {
+        return symbol_type (token::LOR);
+      }
+#endif
+#if 201103L <= YY_CPLUSPLUS
+      static
+      symbol_type
+      make_ASSIGN ()
+      {
+        return symbol_type (token::ASSIGN);
+      }
+#else
+      static
+      symbol_type
+      make_ASSIGN ()
+      {
+        return symbol_type (token::ASSIGN);
+      }
+#endif
+#if 201103L <= YY_CPLUSPLUS
+      static
+      symbol_type
+      make_IDENT (std::string* v)
+      {
+        return symbol_type (token::IDENT, std::move (v));
+      }
+#else
+      static
+      symbol_type
+      make_IDENT (const std::string*& v)
+      {
+        return symbol_type (token::IDENT, v);
+      }
+#endif
+#if 201103L <= YY_CPLUSPLUS
+      static
+      symbol_type
+      make_UMINUS ()
+      {
+        return symbol_type (token::UMINUS);
+      }
+#else
+      static
+      symbol_type
+      make_UMINUS ()
+      {
+        return symbol_type (token::UMINUS);
+      }
+#endif
+#if 201103L <= YY_CPLUSPLUS
+      static
+      symbol_type
+      make_UPLUS ()
+      {
+        return symbol_type (token::UPLUS);
+      }
+#else
+      static
+      symbol_type
+      make_UPLUS ()
+      {
+        return symbol_type (token::UPLUS);
+      }
+#endif
+#if 201103L <= YY_CPLUSPLUS
+      static
+      symbol_type
+      make_NOT_PREC ()
+      {
+        return symbol_type (token::NOT_PREC);
+      }
+#else
+      static
+      symbol_type
+      make_NOT_PREC ()
+      {
+        return symbol_type (token::NOT_PREC);
       }
 #endif
 
@@ -1214,8 +1606,8 @@ switch (yykind)
     /// Constants.
     enum
     {
-      yylast_ = 15,     ///< Last index in yytable_.
-      yynnts_ = 5,  ///< Number of nonterminal symbols.
+      yylast_ = 145,     ///< Last index in yytable_.
+      yynnts_ = 8,  ///< Number of nonterminal symbols.
       yyfinal_ = 5 ///< Termination state number.
     };
 
@@ -1259,10 +1651,12 @@ switch (yykind)
        2,     2,     2,     2,     2,     2,     2,     2,     2,     2,
        2,     2,     2,     2,     2,     2,     2,     2,     2,     2,
        2,     2,     2,     2,     2,     2,     1,     2,     3,     4,
-       5,     6,     7,     8,     9,    10,    11,     2
+       5,     6,     7,     8,     9,    10,    11,    12,    13,    14,
+      15,    16,    17,    18,    19,    20,    21,    22,    23,    24,
+      25,     2,    26,    27,     2,    28,    29,    30
     };
     // Last valid token kind.
-    const int code_max = 267;
+    const int code_max = 287;
 
     if (t <= 0)
       return symbol_kind::S_YYEOF;
@@ -1280,10 +1674,22 @@ switch (yykind)
   {
     switch (this->kind ())
     {
-      case symbol_kind::S_NUMBER: // NUMBER
+      case symbol_kind::S_CompUnit: // CompUnit
+      case symbol_kind::S_FuncDef: // FuncDef
+      case symbol_kind::S_Block: // Block
+      case symbol_kind::S_StmtList: // StmtList
       case symbol_kind::S_Stmt: // Stmt
+      case symbol_kind::S_VarDef: // VarDef
       case symbol_kind::S_Exp: // Exp
+        value.copy< BaseAST* > (YY_MOVE (that.value));
+        break;
+
+      case symbol_kind::S_NUMBER: // NUMBER
         value.copy< int > (YY_MOVE (that.value));
+        break;
+
+      case symbol_kind::S_IDENT: // IDENT
+        value.copy< std::string* > (YY_MOVE (that.value));
         break;
 
       default:
@@ -1317,10 +1723,22 @@ switch (yykind)
     super_type::move (s);
     switch (this->kind ())
     {
-      case symbol_kind::S_NUMBER: // NUMBER
+      case symbol_kind::S_CompUnit: // CompUnit
+      case symbol_kind::S_FuncDef: // FuncDef
+      case symbol_kind::S_Block: // Block
+      case symbol_kind::S_StmtList: // StmtList
       case symbol_kind::S_Stmt: // Stmt
+      case symbol_kind::S_VarDef: // VarDef
       case symbol_kind::S_Exp: // Exp
+        value.move< BaseAST* > (YY_MOVE (s.value));
+        break;
+
+      case symbol_kind::S_NUMBER: // NUMBER
         value.move< int > (YY_MOVE (s.value));
+        break;
+
+      case symbol_kind::S_IDENT: // IDENT
+        value.move< std::string* > (YY_MOVE (s.value));
         break;
 
       default:
@@ -1388,7 +1806,7 @@ switch (yykind)
 
 
 } // yy
-#line 1392 "sysy.y.h"
+#line 1810 "sysy.y.h"
 
 
 
