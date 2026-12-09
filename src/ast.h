@@ -3,7 +3,7 @@
 #include <vector>
 
 enum class ASTKind {
-    COMP_UNIT, FUNC_DEF, BLOCK, RETURN, VAR_DEF, ASSIGN, VAR_REF, BINARY, UNARY, NUMBER
+    COMP_UNIT, FUNC_DEF, BLOCK, RETURN, VAR_DEF, ASSIGN, VAR_REF, BINARY, UNARY, NUMBER, EXP_STMT, IF_STMT, WHILE_STMT, BREAK, CONTINUE
 };
 
 class BaseAST {
@@ -61,6 +61,38 @@ class VarRefAST : public BaseAST {
 public:
     std::string name;
     VarRefAST(const char* name) : name(name ? name : "") { kind = ASTKind::VAR_REF; }
+};
+
+class ExpStmtAST : public BaseAST {
+public:
+    BaseAST* exp;
+    ExpStmtAST(BaseAST* exp) : exp(exp) { kind = ASTKind::EXP_STMT; }
+};
+
+class IfStmtAST : public BaseAST {
+public:
+    BaseAST* cond;
+    BaseAST* then_stmt;
+    BaseAST* else_stmt;   // 无 else 时为 nullptr
+    IfStmtAST(BaseAST* cond, BaseAST* then_stmt, BaseAST* else_stmt)
+        : cond(cond), then_stmt(then_stmt), else_stmt(else_stmt) { kind = ASTKind::IF_STMT; }
+};
+
+class WhileStmtAST : public BaseAST {
+public:
+    BaseAST* cond;
+    BaseAST* body;
+    WhileStmtAST(BaseAST* cond, BaseAST* body) : cond(cond), body(body) { kind = ASTKind::WHILE_STMT; }
+};
+
+class BreakAST : public BaseAST {
+public:
+    BreakAST() { kind = ASTKind::BREAK; }
+};
+
+class ContinueAST : public BaseAST {
+public:
+    ContinueAST() { kind = ASTKind::CONTINUE; }
 };
 
 class BlockAST : public BaseAST {

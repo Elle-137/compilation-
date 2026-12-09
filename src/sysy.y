@@ -10,7 +10,7 @@ extern std::vector<std::string> string_pool;
 std::unique_ptr<CompUnitAST> root;
 void yyerror(const char* s);
 
-std::vector<BaseAST*> stmt_buffer;
+//std::vector<BaseAST*> stmt_buffer;
 %}
 
 %union {
@@ -45,6 +45,11 @@ std::vector<BaseAST*> stmt_buffer;
 %token ASSIGN 282
 %token COMMA 284
 %token <num> IDENT 283
+%token IF 285
+%token ELSE 286
+%token WHILE 287
+%token BREAK 288
+%token CONTINUE 289
 
 %type <ast> CompUnit FuncDef Block StmtList Stmt Exp VarDef VarDefList VarDefItem
 
@@ -55,6 +60,8 @@ std::vector<BaseAST*> stmt_buffer;
 %left PLUS MINUS
 %left STAR SLASH PERCENT
 %precedence UMINUS UPLUS NOT_PREC
+%precedence NO_ELSE
+%precedence ELSE
 
 %%
 
@@ -68,14 +75,16 @@ FuncDef: INT IDENT LPAREN RPAREN Block {
 };
 
 Block: LBRACE StmtList RBRACE { 
-    auto* block = new BlockAST();
-    for (auto s : stmt_buffer) block->addStmt(s);
-    stmt_buffer.clear();
-    $$ = block;
+    $$ = $2;
 };
 
-StmtList: /* empty */
-        | StmtList Stmt { stmt_buffer.push_back($2); }
+StmtList: /* empty */ { 
+    $$ = new BlockAST(); 
+}
+        | StmtList Stmt { 
+            static_cast<BlockAST*>($1)->addStmt($2); 
+            $$ = $1; 
+        }
         ;
 
 Stmt: RETURN Exp SEMICOLON { $$ = new ReturnAST($2); }
@@ -84,7 +93,17 @@ Stmt: RETURN Exp SEMICOLON { $$ = new ReturnAST($2); }
         $$ = new AssignAST(string_pool[$1].c_str(), $3); 
     }
     | Block { $$ = $1; }
-    | SEMICOLON { $$ = new BlockAST(); }
+    | Exp SEMICOLON { $$ = new ExpStmtAST($1); }   
+    | SEMICOLON { $$ = nullptr; }                  
+    | IF LPAREN Exp RPAREN Stmt ELSE Stmt { 
+        $$ = new IfStmtAST($3, $5, $7); 
+    }
+    | IF LPAREN Exp RPAREN Stmt %prec NO_ELSE { 
+        $$ = new IfStmtAST($3, $5, nullptr); 
+    }
+    | WHILE LPAREN Exp RPAREN Stmt { $$ = new WhileStmtAST($3, $5); }
+    | BREAK SEMICOLON { $$ = new BreakAST(); }
+    | CONTINUE SEMICOLON { $$ = new ContinueAST(); }
     ;
 
 VarDef: INT VarDefList SEMICOLON { $$ = $2; }

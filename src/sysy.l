@@ -17,6 +17,8 @@ std::vector<std::string> string_pool;
 
 %%
 [ \t\r\n]+        { /* 忽略空白符 */ }
+"//"[^\n]*        { /* 单行注释 */}
+"/*"([^*]|\*+[^*/])*\*+"/" { /* 多行注释 */ }
 "const"           { return 281; }
 "int"             { return 258; }
 "return"          { return 260; }
@@ -41,11 +43,15 @@ std::vector<std::string> string_pool;
 "||"              { return 280; }
 "="               { return 282; }
 ","               { return 284; }
+"if"              { return 285; }
+"else"            { return 286; }
+"while"           { return 287; }
+"break"           { return 288; }
+"continue"        { return 289; }
 
 0[xX][0-9a-fA-F]+ { yylval.num = strtol(yytext, NULL, 16); return 261; }
 0[0-7]*           { yylval.num = strtol(yytext, NULL, 8); return 261; }
 [1-9][0-9]*       { yylval.num = strtol(yytext, NULL, 10); return 261; }
-"0"               { yylval.num = 0; return 261; }
 
 [a-zA-Z_][a-zA-Z0-9_]* { 
     string_pool.push_back(yytext);
