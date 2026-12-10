@@ -1,0 +1,10 @@
+*.DS_Store
+/build
+out.koopa
+
+test.sy
+test1.sy
+test2.sy
+test3.sy
+
+sysy.y.h

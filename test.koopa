@@ -1,0 +1,21 @@
+decl @getint(): i32
+decl @getch(): i32
+decl @getarray(*i32): i32
+decl @putint(i32): i32
+decl @putch(i32): i32
+decl @putarray(i32, *i32): i32
+decl @starttime(): i32
+decl @stoptime(): i32
+fun @main(): i32 {
+%entry:
+  %a_0 = alloc [i32, 3]
+  %0 = getelemptr %a_0, 0
+  store 1, %0
+  %1 = getelemptr %a_0, 1
+  store 2, %1
+  %2 = getelemptr %a_0, 2
+  store 3, %2
+  %3 = getelemptr %a_0, 1
+  %4 = load %3
+  ret %4
+}
