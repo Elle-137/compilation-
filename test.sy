@@ -1,6 +1,11 @@
 int main() {
-    int a = 5;
-    const int b = 2;
-    a = a + b;
-    return a;
+    int a = 0;
+    int b = 1;
+    int c = a && b;  // a 是 0，不会算 b，c = 0
+    int d = a || b;  // a 是 0，会算 b，d = 1
+    putint(c);
+    putch(32); // 输出空格
+    putint(d);
+    putch(10); // 输出换行
+    return 0;
 }

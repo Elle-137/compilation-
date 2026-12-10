@@ -50,8 +50,9 @@ void yyerror(const char* s);
 %token WHILE 287
 %token BREAK 288
 %token CONTINUE 289
+%token VOID 290
 
-%type <ast> CompUnit FuncDef Block StmtList Stmt Exp VarDef VarDefList VarDefItem
+%type <ast> CompUnit FuncDef Block StmtList Stmt Exp VarDef VarDefList VarDefItem FuncFParams FuncFParam FuncRParams
 
 %left LOR
 %left LAND
@@ -66,13 +67,68 @@ void yyerror(const char* s);
 %%
 
 CompUnit: FuncDef { 
-    root.reset(new CompUnitAST($1)); 
-};
+    root.reset(new CompUnitAST()); 
+    root->addItem($1);
+    $$ = root.get();
+}
+    | VarDef { 
+        root.reset(new CompUnitAST()); 
+        root->addItem($1);
+        $$ = root.get();
+    }
+    | CompUnit FuncDef { 
+        root->addItem($2); 
+        $$ = $1;
+    }
+    | CompUnit VarDef { 
+        root->addItem($2); 
+        $$ = $1;
+    }
+    ;
 
-/* 函数名现在作为普通的 IDENT 处理，完美支持 int main = 5; */
 FuncDef: INT IDENT LPAREN RPAREN Block {
-    $$ = new FuncDefAST(string_pool[$2].c_str(), $5);
-};
+    $$ = new FuncDefAST(string_pool[$2].c_str(), $5, false);
+}
+    | INT IDENT LPAREN FuncFParams RPAREN Block {
+        auto* func = new FuncDefAST(string_pool[$2].c_str(), $6, false);
+        auto* params = static_cast<BlockAST*>($4);
+        for (auto* p : params->stmts) {
+            func->addParam(p);
+        }
+        delete params; // 释放临时容器
+        $$ = func;
+    }
+    | VOID IDENT LPAREN RPAREN Block {
+        $$ = new FuncDefAST(string_pool[$2].c_str(), $5, true);
+    }
+    | VOID IDENT LPAREN FuncFParams RPAREN Block {
+        auto* func = new FuncDefAST(string_pool[$2].c_str(), $6, true);
+        auto* params = static_cast<BlockAST*>($4);
+        for (auto* p : params->stmts) {
+            func->addParam(p);
+        }
+        delete params; // 释放临时容器
+        $$ = func;
+    }
+    ;
+
+/* 形参列表，借用 BlockAST 打包 */
+FuncFParams: FuncFParam { 
+    auto* b = new BlockAST();
+    b->is_scope = false; 
+    b->addStmt($1);
+    $$ = b;
+}
+    | FuncFParams COMMA FuncFParam {
+        $$ = $1;
+        static_cast<BlockAST*>($$)->addStmt($3);
+    }
+    ;
+
+FuncFParam: INT IDENT {
+    $$ = new FuncParamAST(string_pool[$2].c_str());
+}
+    ;
 
 Block: LBRACE StmtList RBRACE { 
     $$ = $2;
@@ -88,6 +144,7 @@ StmtList: /* empty */ {
         ;
 
 Stmt: RETURN Exp SEMICOLON { $$ = new ReturnAST($2); }
+    | RETURN SEMICOLON { $$ = new ReturnAST(nullptr); }
     | VarDef
     | IDENT ASSIGN Exp SEMICOLON { 
         $$ = new AssignAST(string_pool[$1].c_str(), $3); 
@@ -136,6 +193,18 @@ Exp: NUMBER {
     | IDENT { 
         $$ = new VarRefAST(string_pool[$1].c_str()); 
     }
+    | IDENT LPAREN RPAREN { 
+        $$ = new CallAST(string_pool[$1].c_str()); 
+    }
+    | IDENT LPAREN FuncRParams RPAREN {
+        auto* call = new CallAST(string_pool[$1].c_str());
+        auto* args = static_cast<BlockAST*>($3);
+        for (auto* arg : args->stmts) {
+            call->addArg(arg);
+        }
+        delete args; // 释放临时容器
+        $$ = call;
+    }
     | Exp PLUS Exp { $$ = new BinaryExpAST('+', $1, $3); }
     | Exp MINUS Exp { $$ = new BinaryExpAST('-', $1, $3); }
     | Exp STAR Exp { $$ = new BinaryExpAST('*', $1, $3); }
@@ -154,7 +223,18 @@ Exp: NUMBER {
     | NOT Exp %prec NOT_PREC { $$ = new UnaryExpAST('!', $2); }
     | LPAREN Exp RPAREN { $$ = $2; }
     ;
-
+/* 实参列表，同样借用 BlockAST 打包 */
+FuncRParams: Exp {
+    auto* b = new BlockAST();
+    b->is_scope = false;
+    b->addStmt($1);
+    $$ = b;
+}
+    | FuncRParams COMMA Exp {
+        $$ = $1;
+        static_cast<BlockAST*>($$)->addStmt($3);
+    }
+    ;
 %%
 void yyerror(const char* s) {
     std::cerr << "Parse error: " << s << std::endl;

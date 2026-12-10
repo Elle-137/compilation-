@@ -3,7 +3,8 @@
 #include <vector>
 
 enum class ASTKind {
-    COMP_UNIT, FUNC_DEF, BLOCK, RETURN, VAR_DEF, ASSIGN, VAR_REF, BINARY, UNARY, NUMBER, EXP_STMT, IF_STMT, WHILE_STMT, BREAK, CONTINUE
+    COMP_UNIT, FUNC_DEF, BLOCK, RETURN, VAR_DEF, ASSIGN, VAR_REF, BINARY, UNARY, NUMBER, EXP_STMT, IF_STMT, WHILE_STMT, BREAK, CONTINUE,
+    FUNC_CALL, FUNC_PARAM // <--- 新增这两个
 };
 
 class BaseAST {
@@ -62,6 +63,21 @@ public:
     std::string name;
     VarRefAST(const char* name) : name(name ? name : "") { kind = ASTKind::VAR_REF; }
 };
+// 表示函数定义时的形参，比如 int f(int a) 里的 a
+class FuncParamAST : public BaseAST {
+public:
+    std::string name;
+    FuncParamAST(const char* name) : name(name ? name : "") { kind = ASTKind::FUNC_PARAM; }
+};
+
+// 表示函数调用，比如 f(a, 10)
+class CallAST : public BaseAST {
+public:
+    std::string func_name;
+    std::vector<BaseAST*> args;
+    CallAST(const char* name) : func_name(name ? name : "") { kind = ASTKind::FUNC_CALL; }
+    void addArg(BaseAST* arg) { if (arg) args.push_back(arg); }
+};
 
 class ExpStmtAST : public BaseAST {
 public:
@@ -106,13 +122,17 @@ public:
 class FuncDefAST : public BaseAST {
 public:
     std::string func_name;
+    std::vector<BaseAST*> params; 
     BaseAST* body;
-    FuncDefAST(const char* name, BaseAST* body) 
-        : func_name(name), body(body) { kind = ASTKind::FUNC_DEF; }
+    bool is_void; 
+    FuncDefAST(const char* name, BaseAST* body, bool is_void = false) 
+        : func_name(name), body(body), is_void(is_void) { kind = ASTKind::FUNC_DEF; }
+    void addParam(BaseAST* param) { if (param) params.push_back(param); }
 };
 
 class CompUnitAST : public BaseAST {
 public:
-    BaseAST* func_def;
-    CompUnitAST(BaseAST* func_def) : func_def(func_def) { kind = ASTKind::COMP_UNIT; }
+    std::vector<BaseAST*> items; // <--- 改为列表，可以存全局 VarDefAST 或 FuncDefAST
+    CompUnitAST() { kind = ASTKind::COMP_UNIT; }
+    void addItem(BaseAST* item) { if (item) items.push_back(item); }
 };

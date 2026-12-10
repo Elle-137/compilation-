@@ -21,6 +21,7 @@ std::vector<std::string> string_pool;
 "/*"([^*]|\*+[^*/])*\*+"/" { /* 多行注释 */ }
 "const"           { return 281; }
 "int"             { return 258; }
+"void"            { return 290; }
 "return"          { return 260; }
 "("               { return 262; }
 ")"               { return 263; }

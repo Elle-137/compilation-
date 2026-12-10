@@ -1,0 +1,11 @@
+// test1.koopa
+fun @main(): i32 {
+%entry:
+    %0 = call @f()
+    ret %0
+}
+
+fun @f(): i32 {
+%entry:
+    ret 42
+}
