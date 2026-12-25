@@ -51,8 +51,10 @@ void yyerror(const char* s);
 %token BREAK 288
 %token CONTINUE 289
 %token VOID 290
+%token LBRACKET 291
+%token RBRACKET 292
 
-%type <ast> CompUnit FuncDef Block StmtList Stmt Exp VarDef VarDefList VarDefItem FuncFParams FuncFParam FuncRParams
+%type <ast> CompUnit FuncDef Block StmtList Stmt Exp VarDef VarDefList VarDefItem FuncFParams FuncFParam FuncRParams ArrayDims ArrayIndices InitVal InitList OptInit OptArrayDims
 
 %left LOR
 %left LAND
@@ -125,8 +127,14 @@ FuncFParams: FuncFParam {
     }
     ;
 
-FuncFParam: INT IDENT {
-    $$ = new FuncParamAST(string_pool[$2].c_str());
+FuncFParam: INT IDENT OptArrayDims {
+    auto* param = new FuncParamAST(string_pool[$2].c_str());
+    if ($3) {
+        auto* dims = static_cast<BlockAST*>($3);
+        for (auto* d : dims->stmts) param->addDim(d);
+        delete dims;
+    }
+    $$ = param;
 }
     ;
 
@@ -148,6 +156,13 @@ Stmt: RETURN Exp SEMICOLON { $$ = new ReturnAST($2); }
     | VarDef
     | IDENT ASSIGN Exp SEMICOLON { 
         $$ = new AssignAST(string_pool[$1].c_str(), $3); 
+    }
+    | IDENT ArrayIndices ASSIGN Exp SEMICOLON {
+        auto* assign = new AssignAST(string_pool[$1].c_str(), $4);
+        auto* idxs = static_cast<BlockAST*>($2);
+        for (auto* idx : idxs->stmts) assign->addIndex(idx);
+        delete idxs;
+        $$ = assign;
     }
     | Block { $$ = $1; }
     | Exp SEMICOLON { $$ = new ExpStmtAST($1); }   
@@ -179,19 +194,76 @@ VarDefList: VarDefItem {
 }
 ;
 
-VarDefItem: IDENT ASSIGN Exp { 
-    $$ = new VarDefAST(string_pool[$1].c_str(), false, $3); 
+VarDefItem: IDENT OptArrayDims OptInit {
+    auto* var = new VarDefAST(string_pool[$1].c_str(), false, $3);
+    if ($2) {
+        auto* dims = static_cast<BlockAST*>($2);
+        for (auto* d : dims->stmts) var->addDim(d);
+        delete dims;
+    }
+    $$ = var;
 }
-| IDENT { 
-    $$ = new VarDefAST(string_pool[$1].c_str(), false, nullptr); 
+    ;
+
+OptArrayDims: /* empty */ { $$ = nullptr; }
+    | ArrayDims { $$ = $1; }
+    ;
+
+ArrayDims: LBRACKET RBRACKET {
+    // 空维度，长度记为 0（后续前端会特殊处理）
+    auto* b = new BlockAST();
+    b->is_scope = false;
+    b->addStmt(new ArrayDimAST(new NumberAST(0)));
+    $$ = b;
 }
-;
+    | LBRACKET Exp RBRACKET {
+        auto* b = new BlockAST();
+        b->is_scope = false;
+        b->addStmt(new ArrayDimAST($2));
+        $$ = b;
+    }
+    | ArrayDims LBRACKET RBRACKET {
+        $$ = $1;
+        static_cast<BlockAST*>($$)->addStmt(new ArrayDimAST(new NumberAST(0)));
+    }
+    | ArrayDims LBRACKET Exp RBRACKET {
+        $$ = $1;
+        static_cast<BlockAST*>($$)->addStmt(new ArrayDimAST($3));
+    }
+    ;
+
+OptInit: ASSIGN InitVal { $$ = $2; }
+    | /* empty */ { $$ = nullptr; }
+    ;
+
+InitVal: Exp { $$ = $1; }
+    | LBRACE InitList RBRACE { $$ = $2; }
+    | LBRACE RBRACE { $$ = new InitListAST(); }
+    ;
+
+InitList: InitVal {
+    auto* list = new InitListAST();
+    list->addElement($1);
+    $$ = list;
+}
+    | InitList COMMA InitVal {
+        $$ = $1;
+        static_cast<InitListAST*>($$)->addElement($3);
+    }
+    ;
 
 Exp: NUMBER { 
     $$ = new NumberAST($1); 
 }
     | IDENT { 
         $$ = new VarRefAST(string_pool[$1].c_str()); 
+    }
+    | IDENT ArrayIndices {
+        auto* ref = new ArrayRefAST(string_pool[$1].c_str());
+        auto* idxs = static_cast<BlockAST*>($2);
+        for (auto* idx : idxs->stmts) ref->addIndex(idx);
+        delete idxs;
+        $$ = ref;
     }
     | IDENT LPAREN RPAREN { 
         $$ = new CallAST(string_pool[$1].c_str()); 
@@ -231,6 +303,17 @@ FuncRParams: Exp {
     $$ = b;
 }
     | FuncRParams COMMA Exp {
+        $$ = $1;
+        static_cast<BlockAST*>($$)->addStmt($3);
+    }
+    ;
+ArrayIndices: LBRACKET Exp RBRACKET {
+    auto* b = new BlockAST();
+    b->is_scope = false;
+    b->addStmt($2);
+    $$ = b;
+}
+    | ArrayIndices LBRACKET Exp RBRACKET {
         $$ = $1;
         static_cast<BlockAST*>($$)->addStmt($3);
     }

@@ -27,6 +27,8 @@ std::vector<std::string> string_pool;
 ")"               { return 263; }
 "{"               { return 264; }
 "}"               { return 265; }
+"["               { return 291; }
+"]"               { return 292; }
 ";"               { return 266; }
 "+"               { return 267; }
 "-"               { return 268; }

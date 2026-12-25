@@ -4,7 +4,7 @@
 
 enum class ASTKind {
     COMP_UNIT, FUNC_DEF, BLOCK, RETURN, VAR_DEF, ASSIGN, VAR_REF, BINARY, UNARY, NUMBER, EXP_STMT, IF_STMT, WHILE_STMT, BREAK, CONTINUE,
-    FUNC_CALL, FUNC_PARAM // <--- 新增这两个
+    FUNC_CALL, FUNC_PARAM,ARRAY_DIM, INIT_LIST, ARRAY_REF
 };
 
 class BaseAST {
@@ -45,17 +45,25 @@ class VarDefAST : public BaseAST {
 public:
     std::string name;
     bool is_const;
+    std::vector<BaseAST*> dims; // <--- 新增：存 ArrayDimAST
     BaseAST* init_val;
+    
     VarDefAST(const char* name, bool is_const, BaseAST* init_val) 
         : name(name ? name : ""), is_const(is_const), init_val(init_val) { kind = ASTKind::VAR_DEF; }
+        
+    void addDim(BaseAST* dim) { if (dim) dims.push_back(dim); } // <--- 新增
 };
+
+
 
 class AssignAST : public BaseAST {
 public:
     std::string name;
+    std::vector<BaseAST*> indices; // 空 = 普通变量赋值；非空 = 数组元素赋值
     BaseAST* val;
     AssignAST(const char* name, BaseAST* val) 
         : name(name ? name : ""), val(val) { kind = ASTKind::ASSIGN; }
+    void addIndex(BaseAST* idx) { if (idx) indices.push_back(idx); }
 };
 
 class VarRefAST : public BaseAST {
@@ -63,11 +71,36 @@ public:
     std::string name;
     VarRefAST(const char* name) : name(name ? name : "") { kind = ASTKind::VAR_REF; }
 };
-// 表示函数定义时的形参，比如 int f(int a) 里的 a
+// 维度节点（如 [3] 中的 3）
+class ArrayDimAST : public BaseAST {
+public:
+    BaseAST* length;
+    ArrayDimAST(BaseAST* len) : length(len) { kind = ASTKind::ARRAY_DIM; }
+};
+
+// 数组下标访问（如 a[i][j]）
+class ArrayRefAST : public BaseAST {
+public:
+    std::string name;
+    std::vector<BaseAST*> indices;
+    ArrayRefAST(const char* name) : name(name ? name : "") { kind = ASTKind::ARRAY_REF; }
+    void addIndex(BaseAST* idx) { if (idx) indices.push_back(idx); }
+};
+
+// 初始化列表（如 {1, 2, {3, 4}}）
+class InitListAST : public BaseAST {
+public:
+    std::vector<BaseAST*> elements;
+    InitListAST() { kind = ASTKind::INIT_LIST; }
+    void addElement(BaseAST* elem) { if (elem) elements.push_back(elem); }
+};
+// 表示函数定义时的形参，比如 int f(int a[][5])
 class FuncParamAST : public BaseAST {
 public:
     std::string name;
+    std::vector<BaseAST*> dims; // 数组形参的维度
     FuncParamAST(const char* name) : name(name ? name : "") { kind = ASTKind::FUNC_PARAM; }
+    void addDim(BaseAST* dim) { if (dim) dims.push_back(dim); }
 };
 
 // 表示函数调用，比如 f(a, 10)

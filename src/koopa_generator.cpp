@@ -2,6 +2,7 @@
 #include "koopa.h"
 #include <iostream>
 #include <string>
+#include <cstdlib>
 #include <cassert>
 #include <vector>
 #include <unordered_map>
@@ -18,11 +19,26 @@ static std::vector<std::string> reg_pool = {
     "t0", "t1", "t2", "t3", "t4", "t5", "t6", 
     "a1", "a2", "a3", "a4", "a5", "a6", "a7"
 };
+int size_of(koopa_raw_type_t t) {
+    if (!t) return 4;
+    switch (t->tag) {
+        case KOOPA_RTT_INT32:   return 4;
+        case KOOPA_RTT_POINTER: return 4;
+        case KOOPA_RTT_ARRAY:   return (int)t->data.array.len * size_of(t->data.array.base);
+        default: return 4;
+    }
+}
+
+int align4(int x) { return (x + 3) & ~3; }
 static int reg_top = 0; 
 static std::unordered_map<std::string, std::string> var_to_reg;
 static std::unordered_map<std::string, int> stack_map;
 static int current_stack_offset = 0;
 static int current_frame_size = 0; // 用于在 return 时恢复栈帧
+
+// 栈偏移可能大于 2047（大数组/大栈帧），统一走这两个函数
+void store_sp(const std::string& reg, int off);
+void load_sp(const std::string& reg, int off);
 
 std::string alloc_reg() {
     if (reg_top >= reg_pool.size()) {
@@ -47,7 +63,7 @@ std::string load_to_reg(koopa_raw_value_t val) {
         // 如果记录的是栈偏移（以数字或负号开头），则从栈上 lw 到一个新寄存器
         if (isdigit(loc[0]) || loc[0] == '-') {
             std::string reg = alloc_reg();
-            asm_out += "  lw " + reg + ", " + loc + "(sp)\n";
+            load_sp(reg, std::atoi(loc.c_str()));
             return reg;
         }
         // 如果记录的就是寄存器名，直接返回
@@ -62,20 +78,46 @@ std::string load_to_reg(koopa_raw_value_t val) {
     // 其他情况（比如嵌套的表达式），直接调 Visit 兜底
     return Visit(val);
 }
-int get_stack_offset(const std::string& name) {
-    if (stack_map.find(name) == stack_map.end()) {
-        current_stack_offset += 4;
-        stack_map[name] = current_stack_offset;
-    }
-    return stack_map[name];
+int get_stack_offset(const std::string& name, int size = 4) {
+    auto it = stack_map.find(name);
+    if (it != stack_map.end()) return it->second;
+    current_stack_offset = align4(current_stack_offset);
+    int offset = current_stack_offset;
+    stack_map[name] = offset;
+    current_stack_offset += align4(size);
+    return offset;
 }
+
+void store_sp(const std::string& reg, int off) {
+    if (off >= -2048 && off <= 2047) {
+        asm_out += "  sw " + reg + ", " + std::to_string(off) + "(sp)\n";
+    } else {
+        std::string tmp = (reg == "t0") ? "t1" : "t0";
+        asm_out += "  li " + tmp + ", " + std::to_string(off) + "\n";
+        asm_out += "  add " + tmp + ", sp, " + tmp + "\n";
+        asm_out += "  sw " + reg + ", 0(" + tmp + ")\n";
+    }
+}
+
+void load_sp(const std::string& reg, int off) {
+    if (off >= -2048 && off <= 2047) {
+        asm_out += "  lw " + reg + ", " + std::to_string(off) + "(sp)\n";
+    } else {
+        std::string tmp = (reg == "t0") ? "t1" : "t0";
+        asm_out += "  li " + tmp + ", " + std::to_string(off) + "\n";
+        asm_out += "  add " + tmp + ", sp, " + tmp + "\n";
+        asm_out += "  lw " + reg + ", 0(" + tmp + ")\n";
+    }
+}
+
+
 
 void spill_regs_to_stack() {
     for (auto& pair : var_to_reg) {
         const std::string& loc = pair.second;
         if (!loc.empty() && !isdigit(static_cast<unsigned char>(loc[0])) && loc[0] != '-') {
             int offset = get_stack_offset(pair.first);
-            asm_out += "  sw " + loc + ", " + std::to_string(offset) + "(sp)\n";
+            store_sp(loc, offset);
             pair.second = std::to_string(offset);
         }
     }
@@ -91,7 +133,25 @@ std::string clean_label(const std::string& name) {
     return name;
 }
 
-
+std::string addr_of(koopa_raw_value_t v) {
+    if (v->kind.tag == KOOPA_RVT_ALLOC) {
+        int off = get_stack_offset(get_val_name(v), 4);
+        std::string r = alloc_reg();
+        if (off >= -2048 && off <= 2047) {
+            asm_out += "  addi " + r + ", sp, " + std::to_string(off) + "\n";
+        } else {
+            asm_out += "  li " + r + ", " + std::to_string(off) + "\n";
+            asm_out += "  add " + r + ", sp, " + r + "\n";
+        }
+        return r;
+    }
+    if (v->kind.tag == KOOPA_RVT_GLOBAL_ALLOC) {
+        std::string r = alloc_reg();
+        asm_out += "  la " + r + ", " + clean_label(get_val_name(v)) + "\n";
+        return r;
+    }
+    return load_to_reg(v);
+}
 
 std::string Visit(const koopa_raw_value_t &value) {
     std::string name = get_val_name(value);
@@ -99,7 +159,7 @@ std::string Visit(const koopa_raw_value_t &value) {
         std::string loc = var_to_reg[name];
         if (isdigit(loc[0]) || loc[0] == '-') {
             std::string reg = alloc_reg();
-            asm_out += "  lw " + reg + ", " + loc + "(sp)\n";
+            load_sp(reg, std::atoi(loc.c_str()));
             return reg;
         }
         return loc; 
@@ -120,21 +180,26 @@ std::string Visit(const koopa_raw_value_t &value) {
                 koopa_raw_value_t arg = (koopa_raw_value_t)call.args.buffer[i];
                 std::string arg_reg = Visit(arg); 
                 int arg_off = get_stack_offset(name + "_arg_" + std::to_string(i));
-                asm_out += "  sw " + arg_reg + ", " + std::to_string(arg_off) + "(sp)\n"; 
+                store_sp(arg_reg, arg_off); 
                 arg_offsets.push_back(arg_off);
             }
             
             for (size_t i = 0; i < call.args.len && i < 8; ++i) {
-                asm_out += "  lw a" + std::to_string(i) + ", " + std::to_string(arg_offsets[i]) + "(sp)\n";
+                load_sp("a" + std::to_string(i), arg_offsets[i]);
             }
             for (size_t i = 8; i < call.args.len; ++i) {
-                asm_out += "  lw t0, " + std::to_string(arg_offsets[i]) + "(sp)\n";
+                load_sp("t0", arg_offsets[i]);
                 asm_out += "  sw t0, " + std::to_string((i - 8) * 4) + "(sp)\n"; 
             }
             
             asm_out += "  call " + func_name + "\n";
             reg_top = 0; 
             return "a0"; 
+        }
+        case KOOPA_RVT_GLOBAL_ALLOC: {
+            std::string reg = alloc_reg();
+            asm_out += "  la " + reg + ", " + clean_label(name) + "\n";
+            return reg;
         }
         default:
             std::string fallback_reg = alloc_reg();
@@ -156,17 +221,17 @@ std::string Visit(const koopa_raw_binary_t &binary) {
     
     // 1. 算左边
     std::string lhs_reg = Visit(binary.lhs);
-    asm_out += "  sw " + lhs_reg + ", " + std::to_string(lhs_off) + "(sp)\n";
+    store_sp(lhs_reg, lhs_off);
     
     // 2. 算右边
     std::string rhs_reg = Visit(binary.rhs);
-    asm_out += "  sw " + rhs_reg + ", " + std::to_string(rhs_off) + "(sp)\n";
+    store_sp(rhs_reg, rhs_off);
     
     // 3. 从各自独立的位置加载
     std::string safe_lhs = alloc_reg();
     std::string safe_rhs = alloc_reg();
-    asm_out += "  lw " + safe_lhs + ", " + std::to_string(lhs_off) + "(sp)\n";
-    asm_out += "  lw " + safe_rhs + ", " + std::to_string(rhs_off) + "(sp)\n";
+    load_sp(safe_lhs, lhs_off);
+    load_sp(safe_rhs, rhs_off);
     
     std::string res_reg = alloc_reg();
     // 下面的 switch 代码保持不变，只需要把 lhs_reg 和 rhs_reg 替换成 safe_lhs 和 safe_rhs
@@ -207,58 +272,100 @@ void ProcessInstruction(const koopa_raw_value_t &inst) {
     
     if (inst->kind.tag == KOOPA_RVT_BINARY) {
         std::string res_reg = Visit(inst->kind.data.binary);
-        var_to_reg[name] = res_reg;
+        int off = get_stack_offset(name);
+        store_sp(res_reg, off);
+        var_to_reg[name] = std::to_string(off);
     } else if (inst->kind.tag == KOOPA_RVT_ALLOC) {
-        int offset = get_stack_offset(name);
-        var_to_reg[name] = std::to_string(offset); 
+        int sz = size_of(inst->ty->data.pointer.base);
+        int offset = get_stack_offset(name, sz);
+        var_to_reg[name] = std::to_string(offset);
     } else if (inst->kind.tag == KOOPA_RVT_STORE) {
-        std::string val_reg = load_to_reg(inst->kind.data.store.value); 
-        std::string dest_name = get_val_name(inst->kind.data.store.dest);
-        
-        // 如果是全局变量，用 la 把地址加载到寄存器，再存
-        if (inst->kind.data.store.dest->kind.tag == KOOPA_RVT_GLOBAL_ALLOC) {
-            std::string addr_reg = alloc_reg();
-            asm_out += "  la " + addr_reg + ", " + clean_label(dest_name) + "\n";
-            asm_out += "  sw " + val_reg + ", 0(" + addr_reg + ")\n";
+        std::string val_reg = load_to_reg(inst->kind.data.store.value);
+        koopa_raw_value_t dest = inst->kind.data.store.dest;
+        asm_out += "  mv s4, " + val_reg + "\n";  // s4 不在寄存器池里，不会被后续分配覆盖
+        if (dest->kind.tag == KOOPA_RVT_ALLOC) {
+            int off = get_stack_offset(get_val_name(dest), 4);
+            store_sp("s4", off);
+        } else if (dest->kind.tag == KOOPA_RVT_GLOBAL_ALLOC) {
+            std::string addr = alloc_reg();
+            asm_out += "  la " + addr + ", " + clean_label(get_val_name(dest)) + "\n";
+            asm_out += "  sw s4, 0(" + addr + ")\n";
         } else {
-            // 局部变量：直接通过栈帧偏移存
-            int offset = get_stack_offset(dest_name);
-            asm_out += "  sw " + val_reg + ", " + std::to_string(offset) + "(sp)\n";
+            std::string addr = load_to_reg(dest);
+            asm_out += "  sw s4, 0(" + addr + ")\n";
         }
     } else if (inst->kind.tag == KOOPA_RVT_LOAD) {
-        std::string src_name = get_val_name(inst->kind.data.load.src);
+        koopa_raw_value_t src = inst->kind.data.load.src;
         std::string reg = alloc_reg();
-        
-        // 如果是全局变量，用 la 把地址加载到寄存器，再读
-        if (inst->kind.data.load.src->kind.tag == KOOPA_RVT_GLOBAL_ALLOC) {
-            asm_out += "  la " + reg + ", " + clean_label(src_name) + "\n";
+        if (src->kind.tag == KOOPA_RVT_ALLOC) {
+            int off = get_stack_offset(get_val_name(src), 4);
+            load_sp(reg, off);
+        } else if (src->kind.tag == KOOPA_RVT_GLOBAL_ALLOC) {
+            asm_out += "  la " + reg + ", " + clean_label(get_val_name(src)) + "\n";
             asm_out += "  lw " + reg + ", 0(" + reg + ")\n";
         } else {
-            // 局部变量：直接通过栈帧偏移读
-            int offset = get_stack_offset(src_name);
-            asm_out += "  lw " + reg + ", " + std::to_string(offset) + "(sp)\n";
+            std::string addr = load_to_reg(src);
+            asm_out += "  lw " + reg + ", 0(" + addr + ")\n";
         }
-        var_to_reg[name] = reg;
+        int off = get_stack_offset(name);
+        store_sp(reg, off);
+        var_to_reg[name] = std::to_string(off);
+        } else if (inst->kind.tag == KOOPA_RVT_GET_ELEM_PTR || inst->kind.tag == KOOPA_RVT_GET_PTR) {
+        koopa_raw_value_t src = (inst->kind.tag == KOOPA_RVT_GET_ELEM_PTR) ? inst->kind.data.get_elem_ptr.src : inst->kind.data.get_ptr.src;
+        koopa_raw_value_t index = (inst->kind.tag == KOOPA_RVT_GET_ELEM_PTR) ? inst->kind.data.get_elem_ptr.index : inst->kind.data.get_ptr.index;
+
+        std::string base = addr_of(src);
+        asm_out += "  mv s5, " + base + "\n";
+        std::string idx = load_to_reg(index);
+        asm_out += "  mv s6, " + idx + "\n";
+
+        koopa_raw_type_t t = src->ty->data.pointer.base;
+        int stride = (inst->kind.tag == KOOPA_RVT_GET_ELEM_PTR) ? size_of(t->data.array.base) : size_of(t);
+
+        // s5/s6 不会被 alloc_reg 复用，所以基址和下标一定安全
+        asm_out += "  li s7, " + std::to_string(stride) + "\n";
+        asm_out += "  mul s7, s6, s7\n";
+        asm_out += "  add s7, s5, s7\n";
+        int off = get_stack_offset(name);
+        store_sp("s7", off);
+        var_to_reg[name] = std::to_string(off);
     } else if (inst->kind.tag == KOOPA_RVT_CALL) {
-        // 发起调用（直接复用 Visit 里的逻辑，返回 a0）
         std::string res_reg = Visit(inst);
         int offset = get_stack_offset(name); 
-        asm_out += "  sw " + res_reg + ", " + std::to_string(offset) + "(sp)\n";
+        store_sp(res_reg, offset);
         var_to_reg[name] = std::to_string(offset);
     }
 }
 
 void Visit(const koopa_raw_return_t &ret) {
     if (ret.value) {
-        // load_to_reg 会自动处理整数、局部变量和寄存器
-        std::string ret_reg = load_to_reg(ret.value); 
+        std::string ret_reg = load_to_reg(ret.value);
         asm_out += "  mv a0, " + ret_reg + "\n";
     }
-    // 恢复栈帧并返回
-    asm_out += "  lw ra, " + std::to_string(current_frame_size - 4) + "(sp)\n";
-    asm_out += "  li t0, 2048\n";
+    load_sp("ra", current_frame_size - 4);
+    asm_out += "  li t0, " + std::to_string(current_frame_size) + "\n";
     asm_out += "  add sp, sp, t0\n";
     asm_out += "  ret\n";
+}
+
+void prepare_frame(koopa_raw_function_t func) {
+    current_stack_offset = 128;
+    stack_map.clear();
+    for (size_t j = 0; j < func->bbs.len; ++j) {
+        auto bb = (koopa_raw_basic_block_t)func->bbs.buffer[j];
+        for (size_t i = 0; i < bb->insts.len; ++i) {
+            auto inst = (koopa_raw_value_t)bb->insts.buffer[i];
+            if (inst->kind.tag == KOOPA_RVT_ALLOC) {
+                int sz = size_of(inst->ty->data.pointer.base);
+                get_stack_offset(get_val_name(inst), sz);
+            }
+        }
+    }
+    for (size_t i = 0; i < func->params.len; ++i) {
+        auto p = (koopa_raw_value_t)func->params.buffer[i];
+        get_stack_offset(get_val_name(p), 4);
+    }
+    // 帧大小要等整个函数生成完才知道，见 Visit(function) 的两遍处理
 }
 
 void Visit(const koopa_raw_basic_block_t &bb) {
@@ -273,7 +380,7 @@ void Visit(const koopa_raw_basic_block_t &bb) {
             for (auto& pair : var_to_reg) {
                 if (!pair.second.empty() && !isdigit(pair.second[0]) && pair.second[0] != '-') {
                     int safe_offset = get_stack_offset(pair.first);
-                    asm_out += "  sw " + pair.second + ", " + std::to_string(safe_offset) + "(sp)\n";
+                    store_sp(pair.second, safe_offset);
                     pair.second = std::to_string(safe_offset);
                 }
             }
@@ -302,36 +409,43 @@ void Visit(const koopa_raw_basic_block_t &bb) {
 void Visit(const koopa_raw_function_t &func) {
     if (func->bbs.len == 0) return;
     std::string name = clean_label(func->name);
+
+    // 第一遍：只为确定栈帧大小（生成的内容丢弃）
+    reg_top = 0;
+    var_to_reg.clear();
+    prepare_frame(func);
+    std::string saved = asm_out;
+    asm_out.clear();
+    for (size_t j = 0; j < func->bbs.len; ++j) {
+        koopa_raw_basic_block_t bb = (koopa_raw_basic_block_t) func->bbs.buffer[j];
+        Visit(bb);
+    }
+    int frame = ((current_stack_offset + 16) + 15) / 16 * 16;
+    asm_out = saved;
+
+    // 第二遍：正式生成（偏移量分配顺序与第一遍一致，结果相同）
+    reg_top = 0;
+    var_to_reg.clear();
+    prepare_frame(func);
+    current_frame_size = frame;
+
     asm_out += "  .globl " + name + "\n" + name + ":\n";
-    
-    current_stack_offset = 128;
-    stack_map.clear();
-    reg_top = 0; 
-    var_to_reg.clear(); 
-
-    // 简单粗暴但有效：分配 2048 字节的栈帧，防止深层递归或大量变量爆栈
-        current_frame_size = 2048; 
-    asm_out += "  li t0, 2048\n";
+    asm_out += "  li t0, " + std::to_string(frame) + "\n";
     asm_out += "  sub sp, sp, t0\n";
-    asm_out += "  sw ra, " + std::to_string(current_frame_size - 4) + "(sp)\n"; 
+    store_sp("ra", frame - 4);
 
-    // 【关键】保存形参：函数调用者把参数放在 a0-a7，我们要存到栈上
-        for (size_t i = 0; i < func->params.len; ++i) {
+    for (size_t i = 0; i < func->params.len; ++i) {
         koopa_raw_value_t param = (koopa_raw_value_t)func->params.buffer[i];
         std::string p_name = get_val_name(param);
-        int offset = get_stack_offset(p_name); // 分配局部变量位置
-        
+        int offset = get_stack_offset(p_name, 4);
         if (i < 8) {
-            asm_out += "  sw a" + std::to_string(i) + ", " + std::to_string(offset) + "(sp)\n";
+            store_sp("a" + std::to_string(i), offset);
         } else {
-            // 第 9 个及以后的参数，从调用者的栈帧里读
-            // 进入本函数时 sp 减去了 512，所以要加回来
-                        // 第 9 个及以后的参数，从调用者的栈帧里读
-            int caller_offset = current_frame_size + (i - 8) * 4;
+            int caller_offset = frame + (int)((i - 8) * 4);
             asm_out += "  li t0, " + std::to_string(caller_offset) + "\n";
             asm_out += "  add t0, sp, t0\n";
             asm_out += "  lw t0, 0(t0)\n";
-            asm_out += "  sw t0, " + std::to_string(offset) + "(sp)\n";
+            store_sp("t0", offset);
         }
         var_to_reg[p_name] = std::to_string(offset); 
     }
@@ -340,24 +454,42 @@ void Visit(const koopa_raw_function_t &func) {
         koopa_raw_basic_block_t bb = (koopa_raw_basic_block_t) func->bbs.buffer[j];
         Visit(bb);
     }
-    
 }
 
 void Visit(const koopa_raw_program_t &program) {
     // 1. 生成全局变量（放在 .data 段）
-    if (program.values.len > 0) {
+    
+                    if (program.values.len > 0) {
         asm_out += "  .data\n";
         for (size_t i = 0; i < program.values.len; ++i) {
-            koopa_raw_value_t val = (koopa_raw_value_t)program.values.buffer[i];
+            koopa_raw_value_t val = (koopa_raw_value_t)program.values.buffer[i]; 
             if (val->kind.tag == KOOPA_RVT_GLOBAL_ALLOC) {
                 std::string name = clean_label(val->name);
                 asm_out += "  .globl " + name + "\n";
+                asm_out += "  .align 2\n";
                 asm_out += name + ":\n";
-                int init_val = 0;
-                if (val->kind.data.global_alloc.init->kind.tag == KOOPA_RVT_INTEGER) {
-                    init_val = val->kind.data.global_alloc.init->kind.data.integer.value;
-                }
-                asm_out += "  .word " + std::to_string(init_val) + "\n";
+                
+                auto print_init = [&](auto&& self, koopa_raw_value_t init) -> void {
+                    if (init->kind.tag == KOOPA_RVT_INTEGER) {
+                        asm_out += "  .word " + std::to_string(init->kind.data.integer.value) + "\n";
+                    } else if (init->kind.tag == KOOPA_RVT_ZERO_INIT) {
+                        // 计算总大小
+                        int total_size = 1;
+                        koopa_raw_type_t ty = val->ty;
+                        if (ty->tag == KOOPA_RTT_POINTER) ty = ty->data.pointer.base;
+                        while (ty->tag == KOOPA_RTT_ARRAY) {
+                            total_size *= ty->data.array.len;
+                            ty = ty->data.array.base;
+                        }
+                        asm_out += "  .zero " + std::to_string(total_size * 4) + "\n";
+                    } else if (init->kind.tag == KOOPA_RVT_AGGREGATE) {
+                        for (size_t i = 0; i < init->kind.data.aggregate.elems.len; ++i) {
+                            koopa_raw_value_t elem = (koopa_raw_value_t)init->kind.data.aggregate.elems.buffer[i];
+                            self(self, elem);
+                        }
+                    }
+                };
+                print_init(print_init, val->kind.data.global_alloc.init);
             }
         }
     }
